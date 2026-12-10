@@ -67,6 +67,44 @@ jobs:
           flutter --version
           flutter pub get
 
+      - name: Optimize prism_ui Liquid Glass
+        run: |
+          python3 - << 'EOF'
+          import json, os
+
+          with open(".dart_tool/package_config.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+
+          pkg = next(p for p in cfg["packages"] if p["name"] == "prism_ui")
+          root = pkg["rootUri"]
+          if root.startswith("file://"):
+              root = root[7:]
+          elif not os.path.isabs(root):
+              root = os.path.normpath(os.path.join(".dart_tool", root))
+          print("Found prism_ui at:", root)
+
+          frag_path = os.path.join(root, "shaders", "liquid_glass.frag")
+          with open(frag_path, "r", encoding="utf-8") as f:
+              frag = f.read()
+          frag = frag.replace("const int kFrostTaps = 64;", "const int kFrostTaps = 16;")
+          frag = frag.replace("FROST_DISC(16)", "FROST_DISC(8)")
+          frag = frag.replace("FROST_DISC(32)", "FROST_DISC(12)")
+          frag = frag.replace("vec4 red = sampleFrosted(point + shift + part, frost);", "vec4 red = sampleGlass(point + shift + part);")
+          frag = frag.replace("vec4 blue = sampleFrosted(point + shift - part, frost);", "vec4 blue = sampleGlass(point + shift - part);")
+          with open(frag_path, "w", encoding="utf-8") as f:
+              f.write(frag)
+          print("Patched:", frag_path)
+
+          cap_path = os.path.join(root, "lib", "liquid_glass_capture.dart")
+          with open(cap_path, "r", encoding="utf-8") as f:
+              cap = f.read()
+          cap = cap.replace("const double _captureFrost = 2;", "const double _captureFrost = 1.35;")
+          cap = cap.replace("const double _maxCaptureSide = 2048;", "const double _maxCaptureSide = 1024;")
+          with open(cap_path, "w", encoding="utf-8") as f:
+              f.write(cap)
+          print("Patched:", cap_path)
+          EOF
+
       - name: Fetch CA certificates
         run: |
           bundle=core/Clash.Meta/component/ca/ca-certificates.crt
