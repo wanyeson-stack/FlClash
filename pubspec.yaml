@@ -95,3 +95,8 @@ flutter:
     - family: Twemoji
       fonts:
         - asset: assets/fonts/Twemoji.Mozilla.ttf
+        dependency_overrides:
+  prism_ui:
+    git:
+      url: https://github.com/wanyeson-stack/prism_ui.git
+      ref: main
