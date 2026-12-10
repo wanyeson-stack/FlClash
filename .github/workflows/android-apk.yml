@@ -3,39 +3,83 @@ name: Build Android APK
 on:
   workflow_dispatch:
 
+env:
+  FLUTTER_VERSION: '3.50.1'
+  GO_VERSION: '1.27.1'
+  NDK_VERSION: r28c
+
 jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: 'stable'
+      - name: Generate Self-Signed Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore android/app/keystore.jks \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias flclash \
+            -storepass flclash123 -keypass flclash123 \
+            -dname "CN=FlClash, OU=Dev, O=FlClash, L=Suzhou, S=JS, C=CN"
+          {
+            echo "keyAlias=flclash"
+            echo "storePassword=flclash123"
+            echo "keyPassword=flclash123"
+          } >> android/local.properties
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: core/go.sum
 
-      - uses: subosito/flutter-action@v2
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Build Android APK
+      - name: Setup NDK
+        uses: nttld/setup-ndk@v1
+        id: build-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+          link-to-sdk: true
+
+      - name: Get Flutter Dependencies
         run: |
+          flutter --version
           flutter pub get
-          dart run tool/package.dart android
+
+      - name: Fetch CA certificates
+        run: |
+          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/cacert-2026-09-25.pem"
+
+      - name: Build Android APK
+        env:
+          ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
+        run: dart tool/package.dart android --env stable -v
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: flclash-android-apk
-          path: dist/*.apk
+          path: ./dist/*.apk
+          overwrite: true
